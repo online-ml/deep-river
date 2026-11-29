@@ -2,6 +2,7 @@ from collections import deque
 
 import numpy as np
 import pandas as pd
+import pytest
 import torch
 from sortedcontainers import SortedSet
 
@@ -64,6 +65,41 @@ def test_df2tensor():
     assert df2tensor(x, features=features).tolist() == [[0, 0, 0], [0, 0, 0]]
     x2 = pd.DataFrame(np.zeros((2, 2)), columns=["b", "c"])
     assert df2tensor(x2, features=features).tolist() == [[0, 0, 0], [0, 0, 0]]
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("default_value", [0.0, -1.5])
+def test_df2tensor_nullable_columns(dtype, default_value):
+    X = pd.DataFrame(
+        {
+            "integer": pd.Series([1, None, 3], dtype="Int64"),
+            "float": pd.Series([None, 2.5, 3.5], dtype="Float64"),
+            "boolean": pd.Series([True, False, None], dtype="boolean"),
+        }
+    )
+    original = X.copy(deep=True)
+    result = df2tensor(
+        X,
+        features=["boolean", "missing", "float", "integer"],
+        default_value=default_value,
+        dtype=dtype,
+    )
+    expected = torch.tensor(
+        [
+            [1, default_value, default_value, 1],
+            [0, default_value, 2.5, default_value],
+            [default_value, default_value, 3.5, 3],
+        ],
+        dtype=dtype,
+    )
+    torch.testing.assert_close(result, expected)
+    pd.testing.assert_frame_equal(X, original)
+
+
+@pytest.mark.parametrize("rows, features", [(0, ["a", "b"]), (2, [])])
+def test_df2tensor_empty_dimensions(rows, features):
+    X = pd.DataFrame(index=range(rows))
+    assert df2tensor(X, features).shape == (rows, len(features))
 
 
 def test_labels2onehot():

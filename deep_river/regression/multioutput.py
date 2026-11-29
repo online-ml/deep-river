@@ -298,11 +298,10 @@ class MultiTargetRegressor(base.MultiTargetRegressor, DeepEstimator):
 
     def _multi_target_frame_to_tensor(self, y_df: pd.DataFrame) -> torch.Tensor:
         """Convert a target DataFrame to a tensor with ordering by observed targets."""
-        for t in self.observed_targets:
-            if t not in y_df.columns:
-                y_df[t] = 0.0
-        y_df = y_df[list(self.observed_targets)]
-        return torch.tensor(y_df.values, dtype=torch.float32, device=self.device)
+        values = y_df.reindex(
+            columns=list(self.observed_targets), fill_value=0.0
+        ).to_numpy(dtype="float32")
+        return torch.tensor(values, dtype=torch.float32, device=self.device)
 
     def _get_runtime_state(self) -> dict:
         """Extend base runtime state with observed target names."""

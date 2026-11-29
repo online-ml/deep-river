@@ -126,16 +126,10 @@ def df2tensor(
     -------
         torch.Tensor
     """
-    # Work on a shallow copy to avoid mutating caller's DataFrame
-    X_local = X.copy()
-    for feature in features:
-        if feature not in X_local.columns:
-            X_local[feature] = default_value
-    cols = list(features)
-    # Replace NaNs in selected columns by default_value
-    if len(cols) > 0:
-        X_local[cols] = X_local[cols].fillna(default_value)
-    return torch.tensor(X_local[cols].values, device=device, dtype=dtype)
+    values = X.reindex(columns=list(features), fill_value=default_value).to_numpy(
+        dtype=np.float64, na_value=default_value
+    )
+    return torch.tensor(values, device=device, dtype=dtype)
 
 
 def labels2onehot(

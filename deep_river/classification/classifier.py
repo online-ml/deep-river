@@ -301,7 +301,8 @@ class Classifier(DeepEstimator, base.MiniBatchClassifier):
         with torch.inference_mode():
             y_preds = self.module(x_t)
         return pd.DataFrame(
-            output2proba(y_preds, self.observed_classes, self.output_is_logit)
+            output2proba(y_preds, self.observed_classes, self.output_is_logit),
+            index=X.index,
         )
 
     # ------------------------------------------------------------------
