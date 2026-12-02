@@ -27,6 +27,22 @@ jobs:
       - name: Set up Python
         run: uv python install 3.12
 
+      - name: Check release tag matches package version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          uv run --no-project --python 3.12 python - <<'PY'
+          import os
+          import tomllib
+
+          with open("pyproject.toml", "rb") as metadata:
+              version = tomllib.load(metadata)["project"]["version"]
+          tag = os.environ["RELEASE_TAG"]
+          expected = f"v{version}"
+          if tag != expected:
+              raise SystemExit(f"Release tag {tag!r} does not match package version {version!r}. Expected {expected!r}.")
+          PY
+
       - name: Cache uv dependencies
         uses: actions/cache@v6
         with:
