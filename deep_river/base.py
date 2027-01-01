@@ -506,6 +506,7 @@ class DeepEstimator(base.Estimator):
         * Classification: handled in subclasses which prepare ``y`` appropriately
           (either via one‑hot encoding or class indices for cross entropy).
         """
+        self.module.train()
         y_pred = self.module(x)
         if y is None:  # Autoencoder
             y = x
@@ -519,7 +520,6 @@ class DeepEstimator(base.Estimator):
             )
             y = labels2onehot(y, observed_classes, n_classes, self.device)
 
-        self.module.train()
         loss = self.loss_func(y_pred, y)
         self.optimizer.zero_grad()
         loss.backward()
