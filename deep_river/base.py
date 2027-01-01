@@ -611,21 +611,35 @@ class DeepEstimator(base.Estimator):
         copy_weights : bool, default=False
             If True, model weights are copied (otherwise the module is re‑initialised).
         """
-        new_params = new_params or {}
+        new_params = dict(new_params or {})
         copy_weights = new_params.pop("copy_weights", copy_weights)
 
-        params = {**self._get_all_init_params(), **new_params}
+        if include_attributes:
+            unsupported = new_params.keys() - {"lr", "seed", "gradient_clip_value"}
+            if unsupported:
+                raise ValueError(
+                    f"Cannot override {sorted(unsupported)} when copying trained state"
+                )
+            clone = copy.deepcopy(self)
+            for name, value in new_params.items():
+                setattr(clone, name, value)
+            if "lr" in new_params:
+                clone.optimizer.defaults["lr"] = clone.lr
+                for group in clone.optimizer.param_groups:
+                    group["lr"] = clone.lr
+            return clone
 
-        if "module" not in new_params:
+        params = self._get_params()
+        params.update(new_params)
+        if "module" in params and "module" not in new_params:
             params["module"] = self._rebuild_module(seed=params.get("seed", self.seed))
 
-        new_est = self.__class__(**self._filter_kwargs(self.__class__.__init__, params))
+        if self.gradient_clip_value is not None:
+            params.setdefault("gradient_clip_value", self.gradient_clip_value)
+        new_est = self.__class__(**params)
 
         if copy_weights and hasattr(self.module, "state_dict"):
             new_est.module.load_state_dict(self.module.state_dict())
-
-        if include_attributes:
-            new_est._restore_runtime_state(self._get_runtime_state())
 
         return new_est
 
@@ -705,24 +719,25 @@ class DeepEstimator(base.Estimator):
     def _rebuild_module(self, seed: Optional[int] = None):
         """Create a fresh (re‑initialised) copy of the wrapped module."""
         seed = self.seed if seed is None else seed
-        params = self._infer_module_params()
-        try:
-            return self._initialize_module(
-                self.module.__class__,
-                seed,
-                **self._filter_kwargs(self.module.__class__.__init__, params),
-            )
-        except Exception:  # noqa: E722
-            with torch.random.fork_rng():
-                torch.manual_seed(seed)
-                mod_copy = copy.deepcopy(self.module)
-                for m in mod_copy.modules():
-                    if hasattr(m, "reset_parameters"):
-                        try:
-                            m.reset_parameters()
-                        except Exception:  # noqa: E722
-                            pass
-                return mod_copy
+        if not isinstance(self.module, torch.nn.Sequential):
+            params = self._infer_module_params()
+            try:
+                return self._initialize_module(
+                    self.module.__class__,
+                    seed,
+                    **self._filter_kwargs(self.module.__class__.__init__, params),
+                )
+            except Exception:
+                pass
+        with torch.random.fork_rng():
+            torch.manual_seed(seed)
+            mod_copy = copy.deepcopy(self.module)
+            mod_copy.train()
+            mod_copy.zero_grad(set_to_none=True)
+            for layer in mod_copy.modules():
+                if hasattr(layer, "reset_parameters"):
+                    layer.reset_parameters()
+            return mod_copy
 
     @staticmethod
     def _import_from_path(path: str):
