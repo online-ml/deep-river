@@ -266,9 +266,14 @@ def check_model_persistence_legacy_format(model):
         with path.open("wb") as file:
             pickle.dump(state, file)
         rng_state = torch.get_rng_state()
-        loaded_model = type(model).load(path)
+        with pytest.warns(UserWarning, match="no version metadata"):
+            loaded_model = type(model).load(path)
         assert torch.equal(torch.get_rng_state(), rng_state)
     assert type(model) is type(loaded_model)
+    _assert_persisted_value(model.module.state_dict(), loaded_model.module.state_dict())
+    _assert_persisted_value(
+        model.optimizer.state_dict(), loaded_model.optimizer.state_dict()
+    )
 
 
 def check_model_persistence_after_incremental_expansion(model):
