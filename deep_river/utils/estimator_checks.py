@@ -2,6 +2,7 @@
 
 import collections
 import copy
+import functools
 import importlib
 import inspect
 import math
@@ -25,10 +26,13 @@ import pytest
 import torch
 from river import base
 from river.base import Estimator
-from river.checks import _wrapped_partial, _yield_datasets
 from river.checks import yield_checks as yield_river_checks
 from river.time_series.base import Forecaster
 from sklearn.metrics import roc_auc_score
+
+
+def _wrapped_partial(check, **kwargs):
+    return functools.update_wrapper(functools.partial(check, **kwargs), check)
 
 
 def check_roc_auc(model, dataset):
@@ -1564,6 +1568,8 @@ def yield_deep_checks(model) -> typing.Iterator[typing.Callable]:
 
         if not model._multiclass:
             yield check_dict2tensor
+
+    from river.checks import _yield_datasets
 
     for dataset_check in dataset_checks:
         for dataset in _yield_datasets(model):
