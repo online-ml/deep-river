@@ -3,6 +3,8 @@ import copy  # fallback for robust module cloning
 import importlib
 import inspect
 import pickle
+import warnings
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, Optional, Union
 
@@ -20,6 +22,12 @@ from deep_river.utils import (
     labels2onehot,
 )
 from deep_river.utils.ordered_set import OrderedSet
+
+_CHECKPOINT_FORMAT = 1
+
+
+def _checkpoint_versions() -> dict[str, str]:
+    return {package: version(package) for package in ("deep-river", "river", "torch")}
 
 
 class DeepEstimator(base.Estimator):
@@ -540,7 +548,11 @@ class DeepEstimator(base.Estimator):
         filepath = Path(filepath)
         filepath.parent.mkdir(parents=True, exist_ok=True)
 
-        state = {"estimator": self}
+        state = {
+            "format_version": _CHECKPOINT_FORMAT,
+            "versions": _checkpoint_versions(),
+            "estimator": self,
+        }
 
         with open(filepath, "wb") as f:
             pickle.dump(state, f)
@@ -555,6 +567,27 @@ class DeepEstimator(base.Estimator):
         with open(filepath, "rb") as f:
             state = pickle.load(f)
 
+        if "format_version" not in state and "versions" not in state:
+            warnings.warn(
+                "Checkpoint has no version metadata. Compatibility is unknown.",
+                stacklevel=2,
+            )
+        else:
+            format_version = state.get("format_version")
+            if type(format_version) is not int or format_version != _CHECKPOINT_FORMAT:
+                raise ValueError(f"Unsupported checkpoint format: {format_version!r}")
+            versions = state.get("versions")
+            if not isinstance(versions, dict) or "estimator" not in state:
+                raise ValueError("Invalid checkpoint: expected versions and estimator")
+            for package, current in _checkpoint_versions().items():
+                saved = versions.get(package)
+                if saved != current:
+                    warnings.warn(
+                        f"Checkpoint {package} version: {saved!r}, installed: {current!r}. "
+                        "Cross-version loading is not supported.",
+                        stacklevel=2,
+                    )
+
         if "estimator" in state:
             estimator = state["estimator"]
             if not isinstance(estimator, cls):
@@ -564,6 +597,10 @@ class DeepEstimator(base.Estimator):
             return estimator
 
         estimator_cls = cls._import_from_path(state["estimator_class"])
+        if not issubclass(estimator_cls, cls):
+            raise TypeError(
+                f"Saved estimator is {estimator_cls.__name__}, not {cls.__name__}"
+            )
         init_params = state["init_params"]
 
         # Rebuild module if needed
@@ -583,13 +620,8 @@ class DeepEstimator(base.Estimator):
             **cls._filter_kwargs(estimator_cls.__init__, init_params)
         )
 
-        if state.get("optimizer_state_dict") and hasattr(estimator, "optimizer"):
-            try:
-                estimator.optimizer.load_state_dict(
-                    state["optimizer_state_dict"]  # type: ignore[arg-type]
-                )
-            except Exception:  # noqa: E722
-                pass
+        if state.get("optimizer_state_dict") is not None:
+            estimator.optimizer.load_state_dict(state["optimizer_state_dict"])
 
         estimator._restore_runtime_state(state.get("runtime_state", {}))
         return estimator
